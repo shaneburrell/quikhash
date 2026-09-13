@@ -136,11 +136,14 @@ func Dump(path string, m Manifest, opt DumpOptions) (DumpResult, error) {
 		go func() {
 			defer wg.Done()
 			for j := range jobs {
-				out := filepath.Join(opt.OutDir, j.entry.Digest)
+				out, err := chunkPath(opt.OutDir, j.entry.Digest)
+				if err != nil {
+					setErr(err)
+					continue
+				}
 				if opt.Resume {
-					if st, err := os.Stat(out); err == nil && st.Size() == int64(j.entry.Length) {
-						// Quick size check; optionally verify digest for resume-friendliness.
-						got := chunk.Sum(j.data)
+					if existing, err := os.ReadFile(out); err == nil && uint32(len(existing)) == j.entry.Length {
+						got := chunk.Sum(existing)
 						want, err := ParseDigest(j.entry.Digest)
 						if err == nil && got == want {
 							skipped.Add(1)
@@ -246,7 +249,11 @@ func Reconstruct(m Manifest, opt ReconstructOptions) error {
 		go func() {
 			defer wg.Done()
 			for j := range jobs {
-				p := filepath.Join(opt.ChunksDir, j.entry.Digest)
+				p, err := chunkPath(opt.ChunksDir, j.entry.Digest)
+				if err != nil {
+					setErr(err)
+					continue
+				}
 				data, err := os.ReadFile(p)
 				if err != nil {
 					setErr(fmt.Errorf("missing chunk %s: %w", j.entry.Digest, err))
@@ -316,4 +323,12 @@ func Reconstruct(m Manifest, opt ReconstructOptions) error {
 		return fmt.Errorf("reconstructed digest mismatch")
 	}
 	return os.Rename(tmp, opt.OutPath)
+}
+
+func chunkPath(dir, digest string) (string, error) {
+	d, err := ParseDigest(digest)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, d.String()), nil
 }

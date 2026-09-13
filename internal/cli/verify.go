@@ -24,26 +24,26 @@ func newVerifyCmd() *cobra.Command {
 				return err
 			}
 			res, err := manifest.Verify(args[0], m)
-			if err != nil && res.Error == "" {
+			if jsonOut {
+				if encErr := printJSON(res); encErr != nil {
+					return encErr
+				}
+			}
+			if err != nil {
 				return err
 			}
-			if jsonOut {
-				if err := printJSON(res); err != nil {
-					return err
-				}
-				if !res.OK {
-					return fmt.Errorf("verification failed")
-				}
-				return nil
-			}
 			if res.OK {
-				fmt.Printf("OK  %s  digest %s  %d chunks\n", args[0], m.Digest, len(m.Chunks))
+				if !jsonOut {
+					fmt.Printf("OK  %s  digest %s  %d chunks\n", args[0], m.Digest, len(m.Chunks))
+				}
 				return nil
 			}
-			fmt.Fprintf(os.Stderr, "FAIL  size_match=%v digest_match=%v chunks_ok=%d chunks_fail=%d\n",
-				res.SizeMatch, res.DigestMatch, res.ChunksOK, res.ChunksFail)
-			for _, d := range res.FailedChunks {
-				fmt.Fprintf(os.Stderr, "  mismatched chunk %s\n", d)
+			if !jsonOut {
+				fmt.Fprintf(os.Stderr, "FAIL  size_match=%v digest_match=%v chunks_ok=%d chunks_fail=%d\n",
+					res.SizeMatch, res.DigestMatch, res.ChunksOK, res.ChunksFail)
+				for _, d := range res.FailedChunks {
+					fmt.Fprintf(os.Stderr, "  mismatched chunk %s\n", d)
+				}
 			}
 			return fmt.Errorf("verification failed")
 		},

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"math/bits"
 	"strconv"
 	"strings"
 	"unicode"
@@ -41,8 +42,8 @@ func parseSize(s string) (uint32, error) {
 	if err != nil {
 		return 0, fmt.Errorf("invalid size %q: %w", s, err)
 	}
-	v := n * mul
-	if v == 0 || v > 1<<32-1 {
+	hi, v := bits.Mul64(n, mul)
+	if hi != 0 || v == 0 || v > uint64(^uint32(0)) {
 		return 0, fmt.Errorf("size out of range: %q", s)
 	}
 	return uint32(v), nil

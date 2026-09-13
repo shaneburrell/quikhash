@@ -33,7 +33,7 @@ type ChunkEntry struct {
 
 // FromSignature builds a Manifest from a chunk.FileSignature.
 func FromSignature(path string, sig chunk.FileSignature, opt chunk.Options) Manifest {
-	opt = normalizeOpt(opt)
+	opt = opt.Normalize()
 	m := Manifest{
 		Version: Version,
 		Path:    path,
@@ -52,19 +52,6 @@ func FromSignature(path string, sig chunk.FileSignature, opt chunk.Options) Mani
 		}
 	}
 	return m
-}
-
-func normalizeOpt(o chunk.Options) chunk.Options {
-	if o.AvgSize == 0 {
-		o.AvgSize = chunk.DefaultAvgSize
-	}
-	if o.MinSize == 0 {
-		o.MinSize = chunk.DefaultMinSize
-	}
-	if o.MaxSize == 0 {
-		o.MaxSize = chunk.DefaultMaxSize
-	}
-	return o
 }
 
 // WriteJSON encodes m as indented JSON to w.

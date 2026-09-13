@@ -240,3 +240,22 @@ func TestParseSizeErrors(t *testing.T) {
 func TestIsTTY(t *testing.T) {
 	_ = isTTY()
 }
+
+func TestVerifyMissingFileSurfacesError(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "x.bin")
+	if err := os.WriteFile(src, []byte("abc123"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	man := filepath.Join(dir, "m.json")
+	if err := ExecuteArgs([]string{"hash", src, "-o", man, "--avg-size", "1K", "--min-size", "256", "--max-size", "4K", "-q"}); err != nil {
+		t.Fatalf("hash: %v", err)
+	}
+	err := ExecuteArgs([]string{"verify", filepath.Join(dir, "missing.bin"), "--manifest", man, "-q"})
+	if err == nil {
+		t.Fatal("expected verify failure")
+	}
+	if !strings.Contains(err.Error(), "no such file") && !strings.Contains(err.Error(), "cannot find") {
+		t.Fatalf("expected missing-file error, got %v", err)
+	}
+}

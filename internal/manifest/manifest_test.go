@@ -52,7 +52,7 @@ func TestHashVerifyDumpReconstructRoundTrip(t *testing.T) {
 	if dr.Written != len(loaded.Chunks) {
 		t.Fatalf("wrote %d want %d", dr.Written, len(loaded.Chunks))
 	}
-	// Resume should skip.
+	// Resume should skip intact chunks.
 	dr2, err := Dump(src, loaded, DumpOptions{OutDir: chunkDir, Workers: 2, Resume: true})
 	if err != nil {
 		t.Fatal(err)
@@ -371,6 +371,108 @@ func TestFromSignatureDefaults(t *testing.T) {
 	m := FromSignature("p", sig, chunk.Options{})
 	if m.AvgSize != chunk.DefaultAvgSize || m.MinSize != chunk.DefaultMinSize || m.MaxSize != chunk.DefaultMaxSize {
 		t.Fatalf("%+v", m)
+	}
+}
+
+func TestFromSignatureStoresNormalizedSizes(t *testing.T) {
+	opt := chunk.Options{AvgSize: 4096, MinSize: 100_000, MaxSize: 100}
+	m := FromSignature("p", chunk.FileSignature{Size: 0, Digest: chunk.Digest{}}, opt)
+	if m.MinSize > m.AvgSize || m.MaxSize < m.AvgSize {
+		t.Fatalf("manifest stored unnormalized sizes: avg=%d min=%d max=%d", m.AvgSize, m.MinSize, m.MaxSize)
+	}
+}
+
+func TestDumpResumeRewritesCorruptSameSizeChunk(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "src.bin")
+	data := bytes.Repeat([]byte("abcdefghij"), 2000)
+	if err := os.WriteFile(src, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	opt := chunk.Options{AvgSize: 2 * 1024, MinSize: 512, MaxSize: 8 * 1024}
+	m, err := HashFile(src, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunkDir := filepath.Join(dir, "chunks")
+	if _, err := Dump(src, m, DumpOptions{OutDir: chunkDir, Workers: 2, Resume: false}); err != nil {
+		t.Fatal(err)
+	}
+
+	target := m.Chunks[0]
+	path := filepath.Join(chunkDir, target.Digest)
+	corrupt := bytes.Repeat([]byte("x"), int(target.Length))
+	if err := os.WriteFile(path, corrupt, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	dr, err := Dump(src, m, DumpOptions{OutDir: chunkDir, Workers: 2, Resume: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dr.Written < 1 {
+		t.Fatalf("expected corrupt same-size chunk to be rewritten, got %+v", dr)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if chunk.Sum(got) != mustParseDigest(t, target.Digest) {
+		t.Fatal("on-disk chunk still corrupt after resume dump")
+	}
+}
+
+func mustParseDigest(t *testing.T, s string) chunk.Digest {
+	t.Helper()
+	d, err := ParseDigest(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+func TestDumpReconstructCanonicalizesDigestFilenames(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "src.bin")
+	data := []byte("uppercase-chunk-names")
+	if err := os.WriteFile(src, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	opt := chunk.Options{AvgSize: 1 * 1024, MinSize: 256, MaxSize: 4 * 1024}
+	m, err := HashFile(src, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Digest = strings.ToUpper(m.Digest)
+	for i := range m.Chunks {
+		m.Chunks[i].Digest = strings.ToUpper(m.Chunks[i].Digest)
+	}
+	chunkDir := filepath.Join(dir, "chunks")
+	if _, err := Dump(src, m, DumpOptions{OutDir: chunkDir, Workers: 1}); err != nil {
+		t.Fatal(err)
+	}
+	ents, err := os.ReadDir(chunkDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ents) == 0 {
+		t.Fatal("no chunk files written")
+	}
+	for _, e := range ents {
+		if e.Name() != strings.ToLower(e.Name()) {
+			t.Fatalf("chunk file not canonical lowercase: %s", e.Name())
+		}
+	}
+	out := filepath.Join(dir, "out.bin")
+	if err := Reconstruct(m, ReconstructOptions{ChunksDir: chunkDir, OutPath: out, Workers: 1}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, data) {
+		t.Fatal("reconstruct mismatch with uppercase manifest digests")
 	}
 }
 

@@ -61,7 +61,7 @@ type Options struct {
 	KeepData bool
 }
 
-func (o Options) normalized() Options {
+func (o Options) Normalize() Options {
 	if o.AvgSize == 0 {
 		o.AvgSize = DefaultAvgSize
 	}
@@ -85,7 +85,7 @@ func (o Options) normalized() Options {
 
 // ChunkReader performs FastCDC over r and returns a signature.
 func ChunkReader(r io.Reader, sizeHint int64, opt Options) (FileSignature, error) {
-	opt = opt.normalized()
+	opt = opt.Normalize()
 	hFile := blake3.New()
 	tr := io.TeeReader(r, hFile)
 

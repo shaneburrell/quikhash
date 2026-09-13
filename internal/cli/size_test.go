@@ -24,6 +24,13 @@ func TestParseSize(t *testing.T) {
 	}
 }
 
+func TestParseSizeRejectsUint64Overflow(t *testing.T) {
+	// (2^54 + 1) KiB wraps uint64 multiplication to 1024.
+	if _, err := parseSize("18014398509481985k"); err == nil {
+		t.Fatal("expected overflow to be rejected")
+	}
+}
+
 func TestChunkOptsFromFlags(t *testing.T) {
 	opt, err := chunkOptsFromFlags(ChunkSizeFlags{
 		AvgSize: "64K", MinSize: "16K", MaxSize: "256K",
