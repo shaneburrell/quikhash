@@ -64,4 +64,4 @@ jobs:
         run: |
           ext=""
           if [ "$GOOS" = "windows" ]; then ext=".exe"; fi
-          go build -o "quikhash_${GOOS}_${GOARCH}${ext}" ./cmd/quikhash
+          go build -trimpath -o "quikhash_${GOOS}_${GOARCH}${ext}" ./cmd/quikhash
