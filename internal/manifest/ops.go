@@ -25,7 +25,7 @@ func HashFile(path string, opt chunk.Options) (Manifest, error) {
 	if err != nil {
 		return Manifest{}, err
 	}
-	return FromSignature(path, sig, opt), nil
+	return FromSignature(path, sig, opt)
 }
 
 // VerifyResult is the outcome of verifying a file against a manifest.
@@ -151,13 +151,13 @@ func Dump(path string, m Manifest, opt DumpOptions) (DumpResult, error) {
 						}
 					}
 				}
-				tmp := out + ".tmp"
-				if err := os.WriteFile(tmp, j.data, 0o644); err != nil {
-					setErr(err)
-					continue
-				}
-				if err := os.Rename(tmp, out); err != nil {
-					_ = os.Remove(tmp)
+				pattern := filepath.Base(out) + ".*.tmp"
+				if err := writeTempAndRename(out, pattern, func(f *os.File) error {
+					if _, err := f.Write(j.data); err != nil {
+						return err
+					}
+					return f.Chmod(0o644)
+				}); err != nil {
 					setErr(err)
 					continue
 				}
@@ -221,9 +221,15 @@ func Reconstruct(m Manifest, opt ReconstructOptions) error {
 		workers = 4
 	}
 
-	tmp := opt.OutPath + ".quikhash.tmp"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	pattern := filepath.Base(opt.OutPath) + ".*.quikhash.tmp"
+	f, err := createTempInDestDir(opt.OutPath, pattern)
 	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	if err := f.Chmod(0o644); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmp)
 		return err
 	}
 	if err := f.Truncate(m.Size); err != nil {

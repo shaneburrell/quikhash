@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/shaneburrell/quikhash/internal/chunk"
@@ -32,8 +33,12 @@ type ChunkEntry struct {
 }
 
 // FromSignature builds a Manifest from a chunk.FileSignature.
-func FromSignature(path string, sig chunk.FileSignature, opt chunk.Options) Manifest {
-	opt = opt.Normalize()
+func FromSignature(path string, sig chunk.FileSignature, opt chunk.Options) (Manifest, error) {
+	var err error
+	opt, err = opt.Normalize()
+	if err != nil {
+		return Manifest{}, err
+	}
 	m := Manifest{
 		Version: Version,
 		Path:    path,
@@ -51,7 +56,7 @@ func FromSignature(path string, sig chunk.FileSignature, opt chunk.Options) Mani
 			Digest: c.Digest.String(),
 		}
 	}
-	return m
+	return m, nil
 }
 
 // WriteJSON encodes m as indented JSON to w.
@@ -63,21 +68,10 @@ func WriteJSON(w io.Writer, m Manifest) error {
 
 // WriteFile writes m as JSON to path (atomic via temp + rename).
 func WriteFile(path string, m Manifest) error {
-	tmp := path + ".tmp"
-	f, err := os.Create(tmp)
-	if err != nil {
-		return err
-	}
-	if err := WriteJSON(f, m); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return os.Rename(tmp, path)
+	pattern := filepath.Base(path) + ".*.tmp"
+	return writeTempAndRename(path, pattern, func(f *os.File) error {
+		return WriteJSON(f, m)
+	})
 }
 
 // ReadFile loads a Manifest from path.

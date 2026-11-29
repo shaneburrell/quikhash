@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"math"
 
 	"github.com/zeebo/blake3"
 )
@@ -61,7 +62,21 @@ type Options struct {
 	KeepData bool
 }
 
-func (o Options) Normalize() Options {
+// Validate checks FastCDC size parameters after defaults are applied.
+func (o Options) Validate() error {
+	if o.AvgSize == 0 || o.MinSize == 0 || o.MaxSize == 0 {
+		return fmt.Errorf("chunk sizes must be non-zero")
+	}
+	if o.MinSize > o.AvgSize {
+		return fmt.Errorf("min_size %d greater than avg_size %d", o.MinSize, o.AvgSize)
+	}
+	if o.MaxSize < o.AvgSize {
+		return fmt.Errorf("max_size %d less than avg_size %d", o.MaxSize, o.AvgSize)
+	}
+	return nil
+}
+
+func (o Options) Normalize() (Options, error) {
 	if o.AvgSize == 0 {
 		o.AvgSize = DefaultAvgSize
 	}
@@ -78,14 +93,25 @@ func (o Options) Normalize() Options {
 		}
 	}
 	if o.MaxSize < o.AvgSize {
-		o.MaxSize = o.AvgSize * 4
+		max := uint64(o.AvgSize) * 4
+		if max > math.MaxUint32 {
+			return Options{}, fmt.Errorf("max_size overflow: avg_size %d", o.AvgSize)
+		}
+		o.MaxSize = uint32(max)
 	}
-	return o
+	if err := o.Validate(); err != nil {
+		return Options{}, err
+	}
+	return o, nil
 }
 
 // ChunkReader performs FastCDC over r and returns a signature.
 func ChunkReader(r io.Reader, sizeHint int64, opt Options) (FileSignature, error) {
-	opt = opt.Normalize()
+	var err error
+	opt, err = opt.Normalize()
+	if err != nil {
+		return FileSignature{}, err
+	}
 	hFile := blake3.New()
 	tr := io.TeeReader(r, hFile)
 

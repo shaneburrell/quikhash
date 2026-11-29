@@ -6,11 +6,17 @@ import (
 )
 
 func TestNormalizedOptions(t *testing.T) {
-	o := Options{AvgSize: 0, MinSize: 0, MaxSize: 0}.Normalize()
+	o, err := Options{AvgSize: 0, MinSize: 0, MaxSize: 0}.Normalize()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if o.AvgSize == 0 || o.MinSize == 0 || o.MaxSize == 0 {
 		t.Fatalf("%+v", o)
 	}
-	o = Options{AvgSize: 4096, MinSize: 100_000, MaxSize: 100}.Normalize()
+	o, err = Options{AvgSize: 4096, MinSize: 100_000, MaxSize: 100}.Normalize()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if o.MinSize > o.AvgSize || o.MaxSize < o.AvgSize {
 		t.Fatalf("clamped: %+v", o)
 	}

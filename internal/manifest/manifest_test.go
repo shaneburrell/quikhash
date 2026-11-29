@@ -87,8 +87,14 @@ func TestDiffChangedChunks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ma := FromSignature("a", a, opt)
-	mb := FromSignature("b", b, opt)
+	ma, err := FromSignature("a", a, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mb, err := FromSignature("b", b, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
 	d := Diff(ma, mb)
 	if d.DigestEqual {
 		t.Fatal("expected digests to differ")
@@ -368,7 +374,10 @@ func TestVerifyMismatchAndDumpErrors(t *testing.T) {
 
 func TestFromSignatureDefaults(t *testing.T) {
 	sig := chunk.FileSignature{Size: 0, Digest: chunk.Digest{}}
-	m := FromSignature("p", sig, chunk.Options{})
+	m, err := FromSignature("p", sig, chunk.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if m.AvgSize != chunk.DefaultAvgSize || m.MinSize != chunk.DefaultMinSize || m.MaxSize != chunk.DefaultMaxSize {
 		t.Fatalf("%+v", m)
 	}
@@ -376,7 +385,10 @@ func TestFromSignatureDefaults(t *testing.T) {
 
 func TestFromSignatureStoresNormalizedSizes(t *testing.T) {
 	opt := chunk.Options{AvgSize: 4096, MinSize: 100_000, MaxSize: 100}
-	m := FromSignature("p", chunk.FileSignature{Size: 0, Digest: chunk.Digest{}}, opt)
+	m, err := FromSignature("p", chunk.FileSignature{Size: 0, Digest: chunk.Digest{}}, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if m.MinSize > m.AvgSize || m.MaxSize < m.AvgSize {
 		t.Fatalf("manifest stored unnormalized sizes: avg=%d min=%d max=%d", m.AvgSize, m.MinSize, m.MaxSize)
 	}
