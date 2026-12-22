@@ -241,6 +241,97 @@ func TestIsTTY(t *testing.T) {
 	_ = isTTY()
 }
 
+func TestHashDirJSONFailureExitsNonZero(t *testing.T) {
+	root := t.TempDir()
+	ok := filepath.Join(root, "ok.txt")
+	if err := os.WriteFile(ok, []byte("ok"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	secret := filepath.Join(root, "secret.txt")
+	if err := os.WriteFile(secret, []byte("nope"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(secret, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(secret, 0o644) })
+
+	err := ExecuteArgs([]string{"hash", root, "--out", t.TempDir(), "--json", "-q"})
+	if err == nil {
+		t.Fatal("expected JSON directory hash to fail when a file cannot be read")
+	}
+}
+
+func TestHashDirSkipsNonRegularAndDirSymlink(t *testing.T) {
+	root := t.TempDir()
+	out := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "real.txt"), []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sub := filepath.Join(root, "sub")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sub, "c.txt"), []byte("c"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(sub, filepath.Join(root, "link-to-dir")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "real.txt"), filepath.Join(root, "link.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := makeFIFO(filepath.Join(root, "pipe")); err != nil {
+		t.Logf("skipping fifo fixture: %v", err)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		done <- ExecuteArgs([]string{
+			"hash", root, "--out", out,
+			"--avg-size", "1K", "--min-size", "256", "--max-size", "4K",
+			"--workers", "2", "-q",
+		})
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("hash dir: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("directory hash hung on non-regular file")
+	}
+	for _, name := range []string{"real.txt", "sub/c.txt", "link.txt"} {
+		man := filepath.Join(out, name+".quikhash.json")
+		if _, err := os.Stat(man); err != nil {
+			t.Fatalf("missing manifest %s: %v", man, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(out, "link-to-dir.quikhash.json")); !os.IsNotExist(err) {
+		t.Fatal("directory symlink should be skipped")
+	}
+}
+
+func TestHashFIFODoesNotHang(t *testing.T) {
+	dir := t.TempDir()
+	fifo := filepath.Join(dir, "pipe")
+	if err := makeFIFO(fifo); err != nil {
+		t.Skip(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- ExecuteArgs([]string{"hash", fifo, "-q"})
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("expected error hashing a FIFO")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("hash of FIFO hung")
+	}
+}
+
 func TestVerifyMissingFileSurfacesError(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "x.bin")

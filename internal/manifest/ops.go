@@ -12,20 +12,42 @@ import (
 
 // HashFile streams path with FastCDC + BLAKE3 and returns a Manifest.
 func HashFile(path string, opt chunk.Options) (Manifest, error) {
-	f, err := os.Open(path)
+	f, st, err := openRegular(path)
 	if err != nil {
 		return Manifest{}, err
 	}
 	defer f.Close()
-	st, err := f.Stat()
-	if err != nil {
-		return Manifest{}, err
-	}
 	sig, err := chunk.ChunkReader(f, st.Size(), opt)
 	if err != nil {
 		return Manifest{}, err
 	}
 	return FromSignature(path, sig, opt)
+}
+
+// openRegular opens path only if it is a regular file. Opening a FIFO or
+// device for read can block forever, so the type check happens before Open.
+func openRegular(path string) (*os.File, os.FileInfo, error) {
+	st, err := os.Stat(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !st.Mode().IsRegular() {
+		return nil, nil, fmt.Errorf("%s: not a regular file", path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	st, err = f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return nil, nil, err
+	}
+	if !st.Mode().IsRegular() {
+		_ = f.Close()
+		return nil, nil, fmt.Errorf("%s: not a regular file", path)
+	}
+	return f, st, nil
 }
 
 // VerifyResult is the outcome of verifying a file against a manifest.
@@ -112,7 +134,7 @@ func Dump(path string, m Manifest, opt DumpOptions) (DumpResult, error) {
 		workers = 4
 	}
 
-	f, err := os.Open(path)
+	f, _, err := openRegular(path)
 	if err != nil {
 		return DumpResult{}, err
 	}
