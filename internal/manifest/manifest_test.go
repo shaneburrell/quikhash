@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/shaneburrell/quikhash/internal/chunk"
 )
@@ -491,5 +492,47 @@ func TestDumpReconstructCanonicalizesDigestFilenames(t *testing.T) {
 func TestAbs(t *testing.T) {
 	if abs(-3) != 3 || abs(2) != 2 {
 		t.Fatal("abs")
+	}
+}
+
+func TestHashDumpVerifyRejectFIFO(t *testing.T) {
+	dir := t.TempDir()
+	fifo := filepath.Join(dir, "pipe")
+	if err := makeFIFO(fifo); err != nil {
+		t.Skip(err)
+	}
+	opt := chunk.Options{AvgSize: 1024, MinSize: 256, MaxSize: 4096}
+
+	done := make(chan error, 3)
+	go func() {
+		_, err := HashFile(fifo, opt)
+		done <- err
+	}()
+	src := filepath.Join(dir, "src.bin")
+	if err := os.WriteFile(src, []byte("abcd"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m, err := HashFile(src, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		_, err := Dump(fifo, m, DumpOptions{OutDir: filepath.Join(dir, "chunks")})
+		done <- err
+	}()
+	go func() {
+		_, err := Verify(fifo, m)
+		done <- err
+	}()
+
+	for i := 0; i < 3; i++ {
+		select {
+		case err := <-done:
+			if err == nil {
+				t.Fatal("expected FIFO to be rejected")
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("FIFO operation hung")
+		}
 	}
 }

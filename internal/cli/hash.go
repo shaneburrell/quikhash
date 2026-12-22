@@ -40,6 +40,9 @@ func newHashCmd() *cobra.Command {
 			if st.IsDir() {
 				return hashDir(path, outPath, opt, workers)
 			}
+			if !st.Mode().IsRegular() {
+				return fmt.Errorf("%s: not a regular file", path)
+			}
 			return hashOne(path, outPath, opt)
 		},
 	}
@@ -101,6 +104,9 @@ func hashDir(root, outDir string, opt chunk.Options, workers int) error {
 			return nil
 		}
 		if strings.HasSuffix(d.Name(), ".quikhash.json") {
+			return nil
+		}
+		if !walkRegularFile(path, d) {
 			return nil
 		}
 		files = append(files, path)
@@ -179,12 +185,18 @@ func hashDir(root, outDir string, opt chunk.Options, workers int) error {
 	bar.Finish()
 
 	if jsonOut {
-		return printJSON(map[string]any{
+		if err := printJSON(map[string]any{
 			"files":  results,
 			"ok":     failCount.Load() == 0,
 			"failed": failCount.Load(),
 			"total":  len(files),
-		})
+		}); err != nil {
+			return err
+		}
+		if failCount.Load() > 0 {
+			return fmt.Errorf("%d file(s) failed", failCount.Load())
+		}
+		return nil
 	}
 	for _, r := range results {
 		if r.Error != "" {
@@ -201,6 +213,19 @@ func hashDir(root, outDir string, opt chunk.Options, workers int) error {
 		return fmt.Errorf("%d file(s) failed", failCount.Load())
 	}
 	return nil
+}
+
+// walkRegularFile reports whether path should be hashed during a directory walk.
+// Directory symlinks, FIFOs, sockets, devices, and dangling links are skipped.
+func walkRegularFile(path string, d os.DirEntry) bool {
+	if d.Type().IsRegular() {
+		return true
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+	return st.Mode().IsRegular()
 }
 
 func sameMTime(file, manifestPath string) bool {
